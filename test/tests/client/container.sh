@@ -48,6 +48,10 @@ EASYRSA_BATCH=1 EASYRSA_REQ_CN="Test CA" ovpn_initpki nopass
 EASYRSA_BATCH=1 easyrsa build-client-full test1 nopass
 
 ovpn_getclient test1 > "${TEST1_OVPN}"
+ovpn_getclient test1 combined-save
+if su -s /bin/sh nobody -c 'test -r /etc/openvpn/clients/test1/test1-combined.ovpn'; then
+    abort "==> Combined client profile must not be readable by nobody"
+fi
 
 
 #

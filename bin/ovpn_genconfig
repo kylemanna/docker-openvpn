@@ -385,7 +385,9 @@ cat $TMP_PUSH_CONFIGFILE >> "$conf"
 if [ -n "${OVPN_OTP_AUTH:-}" ]; then
     echo -e "\n\n# Enable OTP+PAM for user authentication" >> "$conf"
     echo "plugin /usr/lib/openvpn/plugins/openvpn-plugin-auth-pam.so openvpn" >> "$conf"
-    echo "reneg-sec 0" >> "$conf"
+    echo "script-security 2" >> "$conf"
+    echo "auth-user-pass-verify /usr/local/bin/ovpn_otp_verify via-file" >> "$conf"
+    echo "auth-gen-token 43200" >> "$conf"
 fi
 
 # Append extra server configurations

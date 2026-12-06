@@ -6,7 +6,8 @@ set -e
 OVPN_DATA=basic-data-otp
 CLIENT=travis-client
 IMG=kylemanna/openvpn
-OTP_USER=otp
+OTP_USER=$CLIENT
+OTHER_OTP_USER=other-otp-user
 CLIENT_DIR="$(readlink -f "$(dirname "$BASH_SOURCE")/../../client")"
 
 # Function to fail
@@ -17,8 +18,12 @@ SERV_IP=$(ip -4 -o addr show scope global  | awk '{print $4}' | sed -e 's:/.*::'
 # Configure server with two factor authentication
 docker run -v $OVPN_DATA:/etc/openvpn --rm $IMG ovpn_genconfig -u udp://$SERV_IP -2
 
-# Ensure reneg-sec 0 in server config when two factor is enabled
-docker run -v $OVPN_DATA:/etc/openvpn --rm $IMG cat /etc/openvpn/openvpn.conf | grep 'reneg-sec 0' || abort 'reneg-sec not set to 0 in server config'
+# Ensure auth-gen-token and CN-to-OTP verification are configured (and reneg-sec 0 is not used)
+docker run -v $OVPN_DATA:/etc/openvpn --rm $IMG cat /etc/openvpn/openvpn.conf | grep 'auth-gen-token 43200' || abort 'auth-gen-token not set in server config'
+docker run -v $OVPN_DATA:/etc/openvpn --rm $IMG cat /etc/openvpn/openvpn.conf | grep 'auth-user-pass-verify /usr/local/bin/ovpn_otp_verify via-file' || abort 'ovpn_otp_verify not set in server config'
+if docker run -v $OVPN_DATA:/etc/openvpn --rm $IMG grep -q 'reneg-sec 0' /etc/openvpn/openvpn.conf; then
+  abort 'reneg-sec 0 should not be set in server config'
+fi
 
 # nopass is insecure
 docker run -v $OVPN_DATA:/etc/openvpn --rm -i -e "EASYRSA_BATCH=1" -e "EASYRSA_REQ_CN=Travis-CI Test CA" $IMG ovpn_initpki nopass
@@ -39,14 +44,20 @@ if [ -z $OTP_TOKEN ]; then
   abort "QR Emergency Code not detected"
 fi
 
-# Store authentication credentials in config file and tell openvpn to use them
-echo -e "$OTP_USER\n$OTP_TOKEN" > $CLIENT_DIR/credentials.txt
+# Also enroll a second OTP user to verify mismatched certificate CN / OTP username is rejected
+docker run -v $OVPN_DATA:/etc/openvpn --rm -i $IMG ovpn_otp_user $OTHER_OTP_USER | tee $CLIENT_DIR/qrcode-other.txt
+OTHER_OTP_TOKEN=$(grep -A1 'Your emergency scratch codes are' $CLIENT_DIR/qrcode-other.txt | tail -1 | tr -d '[[:space:]]')
+if [ -z "$OTHER_OTP_TOKEN" ]; then
+  abort "QR Emergency Code for secondary user not detected"
+fi
 
 # Override the auth-user-pass directive to use a credentials file
 docker run -v $OVPN_DATA:/etc/openvpn --rm $IMG ovpn_getclient $CLIENT | sed 's/auth-user-pass/auth-user-pass \/client\/credentials.txt/' | tee $CLIENT_DIR/config.ovpn
 
-# Ensure reneg-sec 0 in client config when two factor is enabled
-grep 'reneg-sec 0' $CLIENT_DIR/config.ovpn || abort 'reneg-sec not set to 0 in client config'
+# Ensure reneg-sec 0 is not set in client config when two factor is enabled
+if grep -q 'reneg-sec 0' $CLIENT_DIR/config.ovpn; then
+  abort 'reneg-sec 0 should not be set in client config'
+fi
 
 #
 # Fire up the server
@@ -62,7 +73,14 @@ done
 sed -i -e s:$SERV_IP:$SERV_IP_INTERNAL:g $CLIENT_DIR/config.ovpn
 
 #
-# Fire up a client in a container since openvpn is disallowed by Travis-CI
+# Verify that authenticating with another user's valid OTP credential is rejected
+echo -e "$OTHER_OTP_USER\n$OTHER_OTP_TOKEN" > $CLIENT_DIR/credentials.txt
+if docker run --rm --cap-add=NET_ADMIN --volume $CLIENT_DIR:/client -e DEBUG $IMG /client/wait-for-connect.sh; then
+  abort "Client authenticated with mismatched OTP username"
+fi
+
+# Now authenticate with matching certificate CN and OTP username
+echo -e "$OTP_USER\n$OTP_TOKEN" > $CLIENT_DIR/credentials.txt
 docker run --rm --cap-add=NET_ADMIN --volume $CLIENT_DIR:/client -e DEBUG $IMG /client/wait-for-connect.sh
 
 #

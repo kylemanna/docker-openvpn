@@ -100,28 +100,30 @@ tls-auth ta.key 1
     if [ "$OVPN_COMP_LZO" == "1" ]; then
         echo "comp-lzo"
     fi
-
-    if [ -n "$OVPN_OTP_AUTH" ]; then
-        echo reneg-sec 0
-    fi
 }
 
 dir="$OPENVPN/clients/$cn"
 case "$parm" in
     "separated")
+        umask 077
         mkdir -p "$dir"
+        chmod 0700 "$OPENVPN/clients" "$dir"
         get_client_config "$parm" > "$dir/${cn}.ovpn"
         cp "$EASYRSA_PKI/private/${cn}.key" "$dir/${cn}.key"
         cp "$EASYRSA_PKI/ca.crt" "$dir/ca.crt"
         cp "$EASYRSA_PKI/issued/${cn}.crt" "$dir/${cn}.crt"
         cp "$EASYRSA_PKI/ta.key" "$dir/ta.key"
+        chmod 0600 "$dir/${cn}.key" "$dir/ta.key"
         ;;
     "" | "combined")
         get_client_config "combined"
         ;;
     "combined-save")
+        umask 077
         mkdir -p "$dir"
+        chmod 0700 "$OPENVPN/clients" "$dir"
         get_client_config "combined" > "$dir/${cn}-combined.ovpn"
+        chmod 0600 "$dir/${cn}-combined.ovpn"
         ;;
     *)
         echo "This script can produce the client configuration in two formats:" >&2

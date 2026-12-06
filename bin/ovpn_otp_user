@@ -22,8 +22,8 @@ fi
 # Ensure the otp folder is present
 [ -d /etc/openvpn/otp ] || mkdir -p /etc/openvpn/otp
 
-if [[ "$1" == */* ]]; then
-    echo "Invalid username: must not contain '/'"
+if [[ "$1" == */* || "$1" == *..* ]]; then
+    echo "Invalid username: must not contain '/' or '..'"
     exit 1
 fi
 

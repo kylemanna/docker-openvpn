@@ -1,0 +1,26 @@
+#!/bin/sh
+#
+# Verify that the OpenVPN auth-user-pass username matches the verified TLS
+# client certificate common_name and contains no path traversal sequences.
+# Invoked by OpenVPN via: auth-user-pass-verify /usr/local/bin/ovpn_otp_verify via-file
+#
+
+set -eu
+
+if [ $# -lt 1 ] || [ ! -r "$1" ]; then
+    exit 1
+fi
+
+IFS= read -r auth_user < "$1" || exit 1
+
+if [ -z "${common_name:-}" ] || [ -z "$auth_user" ]; then
+    exit 1
+fi
+
+case "$auth_user" in
+    */*|*..*)
+        exit 1
+        ;;
+esac
+
+[ "$auth_user" = "$common_name" ]
